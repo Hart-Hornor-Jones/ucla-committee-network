@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="description" content="Interactive visualization of co-membership ties on UCLA (Los Angeles Division) Academic Senate standing committees, 1996-97 to 2026-27." />
+<title>UCLA Academic Senate Committee Network</title>
+<style>
+  :root{
+    --bg:#181816; --panel:#232320; --ink:#e8e8e3; --muted:#a0a09a; --faint:#707068;
+    --line:#3a3a36; --node:#c0c0b8; --nodestroke:#1a1a1a;
+    --cur:#1d9e75; --cur2:#5dcaa5; --rep:#cc7a00; --rep2:#ffd166; --fmr:#b8413f; --fmr2:#f09595;
+    --accent:#5dcaa5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);
+    font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden}
+  #app{display:flex;flex-direction:column;height:100vh}
+  header{padding:10px 16px 8px;border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.2px}
+  header .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  header .sub b{color:var(--ink);font-weight:600}
+  #controls{display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+    padding:8px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .grp{display:flex;align-items:center;gap:7px}
+  .cap{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  #yearLabel{min-width:70px;font-variant-numeric:tabular-nums;font-weight:600}
+  input[type=range]{accent-color:var(--accent);height:18px}
+  #year{width:230px}
+  #spacing{width:90px}
+  .tie{cursor:pointer;border:1px solid var(--line);background:#2c2c28;color:var(--muted);
+    padding:3px 10px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:6px;user-select:none}
+  .tie .dot{width:9px;height:9px;border-radius:50%}
+  .tie[data-on="1"]{color:var(--ink);border-color:#555}
+  .tie[data-on="0"]{opacity:.5}
+  .tie.cur .dot{background:var(--cur2)} .tie.rep .dot{background:var(--rep2)} .tie.fmr .dot{background:var(--fmr2)}
+  #search{background:#2c2c28;border:1px solid var(--line);color:var(--ink);
+    padding:4px 9px;border-radius:6px;width:150px;font-size:12px}
+  #search::placeholder{color:var(--faint)}
+  .chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--muted);user-select:none}
+  .chk input{accent-color:var(--accent)}
+  button.btn{cursor:pointer;background:#2c2c28;border:1px solid var(--line);color:var(--ink);
+    padding:4px 10px;border-radius:6px;font-size:12px}
+  button.btn:hover{border-color:#666}
+  #stage{position:relative;flex:1;overflow:hidden}
+  svg{width:100%;height:100%;display:block;cursor:grab}
+  svg.panning{cursor:grabbing}
+  .node{fill:var(--node);stroke:var(--nodestroke);stroke-width:.8;cursor:pointer}
+  .node.sel{stroke:var(--accent);stroke-width:2}
+  .node.match{fill:var(--rep2)}
+  .nlabel{fill:var(--muted);font-size:9px;pointer-events:none;text-anchor:middle}
+  .clabel{fill:var(--cur2);font-size:11px;font-weight:600;pointer-events:none;text-anchor:middle;
+    opacity:.85;paint-order:stroke;stroke:#181816;stroke-width:3px}
+  #tip{position:absolute;pointer-events:none;background:#111;border:1px solid #444;border-radius:6px;
+    padding:8px 10px;max-width:280px;font-size:12px;color:var(--ink);display:none;z-index:5;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+  #tip h4{margin:0 0 4px;font-size:12.5px}
+  #tip .d{color:var(--muted);font-size:11px}
+  #tip ul{margin:5px 0 0;padding-left:15px;color:var(--cur2)}
+  #legend{position:absolute;left:12px;bottom:10px;background:rgba(24,24,22,.82);border:1px solid var(--line);
+    border-radius:8px;padding:8px 11px;font-size:11px;color:var(--muted);max-width:280px}
+  #legend .row{display:flex;align-items:center;gap:7px;margin:2px 0}
+  #legend .ln{width:18px;height:0;border-top:2px solid}
+  #status{position:absolute;right:12px;top:10px;color:var(--faint);font-size:11px;text-align:right}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>UCLA Academic Senate &middot; committee co-membership network</h1>
+    <div class="sub" id="sub">loading&hellip;</div>
+  </header>
+  <div id="controls">
+    <div class="grp">
+      <label class="cap">year</label>
+      <input type="range" id="year" min="0" max="0" value="0" step="1"/>
+      <span id="yearLabel">&mdash;</span>
+    </div>
+    <div class="grp">
+      <label class="cap">ties</label>
+      <span class="tie cur" data-tie="cur" data-on="1"><span class="dot"></span>current</span>
+      <span class="tie rep" data-tie="rep" data-on="0"><span class="dot"></span>repeated</span>
+      <span class="tie fmr" data-tie="fmr" data-on="0"><span class="dot"></span>former</span>
+    </div>
+    <div class="grp">
+      <label class="cap">search</label>
+      <input id="search" placeholder="last name&hellip;" autocomplete="off"/>
+    </div>
+    <label class="chk"><input type="checkbox" id="nlabels"/>node labels</label>
+    <label class="chk"><input type="checkbox" id="clabels" checked/>committee labels</label>
+    <label class="chk"><input type="checkbox" id="exCouncils" checked/>exclude councils</label>
+    <div class="grp">
+      <label class="cap">spacing</label>
+      <input type="range" id="spacing" min="0.5" max="2.5" value="1" step="0.05"/>
+    </div>
+    <button class="btn" id="reset">reset layout</button>
+  </div>
+  <div id="stage">
+    <svg id="svg"><g id="view">
+      <g id="edges"></g><g id="clabelsG"></g><g id="nodes"></g><g id="nlabelsG"></g>
+    </g></svg>
+    <div id="legend"></div>
+    <div id="status"></div>
+    <div id="tip"></div>
+  </div>
+</div>
+<script>
+"use strict";
+const C={cur:"#1d9e75",rep:"#ffd166",fmr:"#b8413f"};
+const SEP="", PSEP="";
+const NS="http://www.w3.org/2000/svg";
+const $=s=>document.querySelector(s);
+const el=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
+const ne=s=>(s||"").trim();
+
+// ---------- CSV ----------
+function parseCSV(t){
+  const rows=[];let i=0,f="",row=[],q=false;
+  while(i<t.length){const c=t[i];
+    if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++;}else q=false;}else f+=c;}
+    else{if(c=='"')q=true;else if(c==','){row.push(f);f="";}
+      else if(c=='\n'||c=='\r'){if(f!==""||row.length){row.push(f);rows.push(row);}f="";row=[];
+        if(c=='\r'&&t[i+1]=='\n')i++;}
+      else f+=c;}
+    i++;}
+  if(f!==""||row.length){row.push(f);rows.push(row);}
+  const head=rows.shift();
+  return rows.map(r=>{const o={};head.forEach((h,j)=>o[h]=r[j]??"");return o;});
+}
+
+// ---------- state ----------
+let YEARS=[],PERSON={},COUNCILSET=new Set(),MEMB=new Map();
+const tieOn={cur:true,rep:false,fmr:false};
+let yearIdx=0,exCouncils=true,showN=false,showC=true,spacing=1,query="";
+let nodes=[],edges=[],sim=null,selected=null,COMLBL=[];
+let tx=0,ty=0,scale=1;
+
+function pkOf(r){
+  const l=ne(r["Last Name"]).toLowerCase().replace(/[^a-z]/g,"");
+  const f=ne(r["First Name"]).toLowerCase().replace(/[^a-z]/g,"");
+  return l+"|"+f.slice(0,1);
+}
+function dispName(r){
+  const f=ne(r["First Name"]),l=ne(r["Last Name"]);
+  if(f||l)return (f+" "+l).trim();
+  return ne(r["Name (Original)"]).replace(/^,$/,"");
+}
+const fmtYear=y=>{const m=/^(\d{4})\/(\d{4})$/.exec(y);return m?`${m[1]}–${m[2].slice(2)}`:y;};
+
+function ingest(text){
+  const RAW=parseCSV(text).filter(r=>ne(r["Year"])&&(ne(r["Last Name"])||ne(r["Name (Original)"])));
+  const ySet=new Set();
+  for(const r of RAW){
+    const y=ne(r["Year"]),com=ne(r["Committee"])||"Unspecified",pk=pkOf(r);
+    ySet.add(y);
+    if(ne(r["Council"])==="1")COUNCILSET.add(com);
+    const k=y+SEP+com;
+    if(!MEMB.has(k))MEMB.set(k,new Set());
+    MEMB.get(k).add(pk);
+    if(!PERSON[pk])PERSON[pk]={pk,name:dispName(r),depts:new Set(),byYear:new Map()};
+    const p=PERSON[pk];
+    if(dispName(r).length>p.name.length)p.name=dispName(r);
+    if(ne(r["Department"]))p.depts.add(ne(r["Department"]));
+    if(!p.byYear.has(y))p.byYear.set(y,new Map());
+    p.byYear.get(y).set(com,ne(r["Capacity"])||"Member");
+  }
+  YEARS=[...ySet].sort();
+  // open on the densest recent year (standing committees only), not a sparse future slate
+  const cnt=Object.fromEntries(YEARS.map(y=>[y,new Set()]));
+  for(const [k,set] of MEMB){const i=k.indexOf(SEP),y=k.slice(0,i),com=k.slice(i+1);
+    if(COUNCILSET.has(com))continue;set.forEach(p=>cnt[y].add(p));}
+  yearIdx=YEARS.reduce((bi,y,ix)=>cnt[y].size>cnt[YEARS[bi]].size?ix:bi,YEARS.length-1);
+  const comSet=new Set();for(const k of MEMB.keys())comSet.add(k.slice(k.indexOf(SEP)+1));
+  $("#sub").innerHTML=`<b>${Object.keys(PERSON).length.toLocaleString()}</b> persons &middot; `+
+    `<b>${YEARS.length}</b> years (${fmtYear(YEARS[0])} to ${fmtYear(YEARS.at(-1))}) &middot; `+
+    `<b>${comSet.size}</b> committees`;
+  $("#year").max=YEARS.length-1;$("#year").value=yearIdx;
+}
+
+// pair history: pairKey -> Set(years), rebuilt when council filter changes
+let PAIRYEARS=null,pairEx=null;
+function buildPairYears(){
+  if(pairEx===exCouncils&&PAIRYEARS)return;
+  PAIRYEARS=new Map();
+  for(const [k,set] of MEMB){
+    const idx=k.indexOf(SEP),y=k.slice(0,idx),com=k.slice(idx+1);
+    if(exCouncils&&COUNCILSET.has(com))continue;
+    const arr=[...set];
+    for(let a=0;a<arr.length;a++)for(let b=a+1;b<arr.length;b++){
+      const key=arr[a]<arr[b]?arr[a]+PSEP+arr[b]:arr[b]+PSEP+arr[a];
+      let s=PAIRYEARS.get(key);if(!s){s=new Set();PAIRYEARS.set(key,s);}s.add(y);
+    }
+  }
+  pairEx=exCouncils;
+}
+
+function buildGraph(){
+  buildPairYears();
+  const y=YEARS[yearIdx];
+  const comMembers=[];const active=new Set();
+  for(const [k,set] of MEMB){
+    const idx=k.indexOf(SEP),yy=k.slice(0,idx),com=k.slice(idx+1);
+    if(yy!==y)continue;
+    if(exCouncils&&COUNCILSET.has(com))continue;
+    const arr=[...set];comMembers.push([com,arr]);arr.forEach(pk=>active.add(pk));
+  }
+  // current pairs (with committees, for layout + node degree)
+  const curPairs=new Map();
+  for(const [com,arr] of comMembers)
+    for(let a=0;a<arr.length;a++)for(let b=a+1;b<arr.length;b++){
+      const i=arr[a],j=arr[b],key=i<j?i+PSEP+j:j+PSEP+i;
+      let l=curPairs.get(key);if(!l){l=[];curPairs.set(key,l);}l.push(com);
+    }
+  const prev=nodes.length?Object.fromEntries(nodes.map(n=>[n.id,n])):{};
+  const W=$("#svg").clientWidth||1000,H=$("#svg").clientHeight||600;
+  nodes=[...active].map(pk=>{const o=prev[pk];return{id:pk,name:PERSON[pk].name,deg:0,
+    x:o?o.x:W/2+(Math.random()-.5)*W*.6,y:o?o.y:H/2+(Math.random()-.5)*H*.6,vx:0,vy:0,fx:null,fy:null};});
+  const nmap=Object.fromEntries(nodes.map(n=>[n.id,n]));
+  edges=[];
+  for(const [key,coms] of curPairs){
+    const p=key.indexOf(PSEP),i=key.slice(0,p),j=key.slice(p+1);
+    const h=PAIRYEARS.get(key);
+    edges.push({s:nmap[i],t:nmap[j],cur:true,rep:h&&h.size>=2,fmr:false,coms});
+    nmap[i].deg++;nmap[j].deg++;
+  }
+  // former ties among active nodes (shared in a past year, not this year)
+  for(const [key,yrs] of PAIRYEARS){
+    if(yrs.has(y))continue;
+    const p=key.indexOf(PSEP),i=key.slice(0,p),j=key.slice(p+1);
+    if(!active.has(i)||!active.has(j))continue;
+    let past=false;for(const yy of yrs)if(yy<=y){past=true;break;}
+    if(!past)continue;
+    edges.push({s:nmap[i],t:nmap[j],cur:false,rep:yrs.size>=2,fmr:true,coms:[]});
+  }
+  const maxd=Math.max(1,...nodes.map(n=>n.deg));
+  nodes.forEach(n=>n.r=4+5*Math.sqrt(n.deg/maxd));
+  COMLBL=comMembers.map(([com,arr])=>({com,members:arr.map(pk=>nmap[pk]).filter(Boolean)}));
+  $("#yearLabel").textContent=fmtYear(y);
+  buildScene();startSim();updateStatus();
+}
+
+// ---------- scene (create elements once per structural change) ----------
+const visible=e=>(e.cur&&tieOn.cur)||(e.fmr&&tieOn.fmr)||(e.rep&&tieOn.rep&&!e.fmr);
+const edgeClass=e=>e.fmr?"fmr":(e.rep&&tieOn.rep?"rep":"cur");
+function neighborsOf(node){const s=new Set([node.id]);
+  for(const e of edges){if(!visible(e))continue;if(e.s===node)s.add(e.t.id);else if(e.t===node)s.add(e.s.id);}return s;}
+
+function buildScene(){
+  const Eg=$("#edges"),Ng=$("#nodes"),NL=$("#nlabelsG"),CL=$("#clabelsG");
+  Eg.replaceChildren();Ng.replaceChildren();NL.replaceChildren();CL.replaceChildren();
+  const q=query.trim().toLowerCase();
+  const focus=selected?neighborsOf(selected):null;
+  // edges
+  for(const e of edges){
+    if(!visible(e))continue;
+    const cls=edgeClass(e);
+    const dim=focus&&!(focus.has(e.s.id)&&focus.has(e.t.id));
+    const op=cls==="fmr"?0.18:cls==="rep"?0.5:0.32;
+    e.el=el("line",{x1:e.s.x,y1:e.s.y,x2:e.t.x,y2:e.t.y,stroke:C[cls],
+      "stroke-width":cls==="rep"?1.3:1,"stroke-opacity":dim?op*0.12:op});
+    Eg.appendChild(e.el);
+  }
+  // nodes
+  for(const n of nodes){
+    const match=q&&n.name.toLowerCase().includes(q);
+    const dim=(focus&&!focus.has(n.id))||(q&&!match);
+    n.el=el("circle",{class:"node"+(match?" match":"")+(selected===n?" sel":""),
+      cx:n.x,cy:n.y,r:n.r||5,"data-id":n.id,"fill-opacity":dim?0.12:1,
+      "stroke-opacity":dim?0.12:1});
+    Ng.appendChild(n.el);
+  }
+  // node labels
+  if(showN)for(const n of nodes){
+    if(focus&&!focus.has(n.id))continue;
+    const tEl=el("text",{class:"nlabel",x:n.x,y:n.y-(n.r||5)-2});
+    tEl.textContent=n.name.split(" ").at(-1);n._lab=tEl;NL.appendChild(tEl);
+  }
+  // committee labels
+  if(showC)for(const cm of COMLBL){
+    if(!cm.members.length)continue;
+    const t=el("text",{class:"clabel"});t.textContent=cm.com;cm._lab=t;CL.appendChild(t);
+  }
+  positionLabels();
+}
+function positionLabels(){
+  if(showN)for(const n of nodes)if(n._lab){n._lab.setAttribute("x",n.x);n._lab.setAttribute("y",n.y-(n.r||5)-2);}
+  if(showC)for(const cm of COMLBL)if(cm._lab){let mx=0,my=0,k=0;
+    for(const m of cm.members){if(m){mx+=m.x;my+=m.y;k++;}}if(k){cm._lab.setAttribute("x",mx/k);cm._lab.setAttribute("y",my/k);}}
+}
+function fastDraw(){
+  for(const e of edges)if(e.el){e.el.setAttribute("x1",e.s.x);e.el.setAttribute("y1",e.s.y);
+    e.el.setAttribute("x2",e.t.x);e.el.setAttribute("y2",e.t.y);}
+  for(const n of nodes)if(n.el){n.el.setAttribute("cx",n.x);n.el.setAttribute("cy",n.y);}
+  positionLabels();
+}
+
+// ---------- force simulation ----------
+function startSim(){
+  if(sim)cancelAnimationFrame(sim.raf);
+  const W=$("#svg").clientWidth||1000,H=$("#svg").clientHeight||600;
+  const springs=edges.filter(e=>e.cur);
+  let alpha=1;
+  const L=46*spacing,REP=5200*spacing*spacing,cell=Math.max(40,L*1.4);
+  function tick(){
+    const grid=new Map();
+    for(const n of nodes){const k=Math.floor(n.x/cell)+","+Math.floor(n.y/cell);
+      let a=grid.get(k);if(!a){a=[];grid.set(k,a);}a.push(n);}
+    for(const n of nodes){const gx=Math.floor(n.x/cell),gy=Math.floor(n.y/cell);
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+        const arr=grid.get((gx+dx)+","+(gy+dy));if(!arr)continue;
+        for(const m of arr){if(m===n)continue;
+          let ddx=n.x-m.x,ddy=n.y-m.y,d2=ddx*ddx+ddy*ddy||0.01;
+          if(d2>cell*cell*4)continue;
+          const d=Math.sqrt(d2),f=REP/d2;n.vx+=f*ddx/d*alpha;n.vy+=f*ddy/d*alpha;}}}
+    for(const e of springs){let dx=e.t.x-e.s.x,dy=e.t.y-e.s.y,d=Math.hypot(dx,dy)||0.01;
+      const f=(d-L)/d*0.18*alpha;e.s.vx+=dx*f;e.s.vy+=dy*f;e.t.vx-=dx*f;e.t.vy-=dy*f;}
+    const cx=W/2,cy=H/2;
+    for(const n of nodes){n.vx+=(cx-n.x)*0.012*alpha;n.vy+=(cy-n.y)*0.012*alpha;
+      if(n.fx!=null){n.x=n.fx;n.y=n.fy;n.vx=n.vy=0;}
+      n.vx*=0.82;n.vy*=0.82;n.x+=n.vx;n.y+=n.vy;}
+    alpha*=0.985;fastDraw();
+    if(alpha>0.02)sim.raf=requestAnimationFrame(tick);
+  }
+  sim={raf:requestAnimationFrame(tick)};
+}
+
+function updateStatus(){
+  const v=edges.filter(visible).length;
+  $("#status").innerHTML=`${nodes.length} persons &middot; ${v} ties shown`+(exCouncils?"":" &middot; councils included");
+}
+function legend(){
+  $("#legend").innerHTML=
+    `<div class="row"><span class="ln" style="border-color:${C.cur}"></span>current &mdash; serve together this year</div>`+
+    `<div class="row"><span class="ln" style="border-color:${C.rep}"></span>repeated &mdash; served together in &ge;2 years</div>`+
+    `<div class="row"><span class="ln" style="border-color:${C.fmr}"></span>former &mdash; served together before, not now</div>`+
+    `<div class="row" style="margin-top:5px;color:#707068">node size = committees held this year &middot; click a node for detail</div>`;
+}
+
+// ---------- interaction ----------
+const svg=$("#svg"),tip=$("#tip"),view=$("#view");
+const applyView=()=>view.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`);
+const nodeFromEvt=ev=>{const t=ev.target;return (t.classList&&t.classList.contains("node"))?nodes.find(n=>n.id===t.getAttribute("data-id")):null;};
+
+svg.addEventListener("mousemove",ev=>{
+  const n=nodeFromEvt(ev);
+  if(n){const p=PERSON[n.id],y=YEARS[yearIdx],coms=p.byYear.get(y);
+    let li="";if(coms)for(const [c,cap] of coms)li+=`<li>${c}${cap&&cap!=="Member"?" · "+cap:""}</li>`;
+    tip.innerHTML=`<h4>${p.name}</h4>`+(p.depts.size?`<div class="d">${[...p.depts][0]}</div>`:"")+`<ul>${li}</ul>`;
+    tip.style.display="block";const r=svg.getBoundingClientRect();
+    tip.style.left=Math.min(ev.clientX-r.left+14,r.width-290)+"px";
+    tip.style.top=(ev.clientY-r.top+14)+"px";
+  }else tip.style.display="none";
+});
+svg.addEventListener("mouseleave",()=>tip.style.display="none");
+svg.addEventListener("click",ev=>{const n=nodeFromEvt(ev);selected=(n&&n!==selected)?n:null;buildScene();});
+
+let panning=false,sx,sy;
+svg.addEventListener("mousedown",ev=>{if(nodeFromEvt(ev))return;panning=true;sx=ev.clientX;sy=ev.clientY;svg.classList.add("panning");});
+window.addEventListener("mousemove",ev=>{if(!panning)return;tx+=ev.clientX-sx;ty+=ev.clientY-sy;sx=ev.clientX;sy=ev.clientY;applyView();});
+window.addEventListener("mouseup",()=>{panning=false;svg.classList.remove("panning");});
+svg.addEventListener("wheel",ev=>{ev.preventDefault();const r=svg.getBoundingClientRect(),mx=ev.clientX-r.left,my=ev.clientY-r.top;
+  const f=ev.deltaY<0?1.1:1/1.1,ns=Math.max(.2,Math.min(5,scale*f));
+  tx=mx-(mx-tx)*(ns/scale);ty=my-(my-ty)*(ns/scale);scale=ns;applyView();},{passive:false});
+
+// ---------- controls ----------
+$("#year").addEventListener("input",e=>{yearIdx=+e.target.value;selected=null;buildGraph();});
+document.querySelectorAll(".tie").forEach(t=>t.addEventListener("click",()=>{
+  const k=t.dataset.tie;tieOn[k]=!tieOn[k];t.dataset.on=tieOn[k]?"1":"0";buildScene();updateStatus();}));
+$("#search").addEventListener("input",e=>{query=e.target.value;buildScene();});
+$("#nlabels").addEventListener("change",e=>{showN=e.target.checked;buildScene();});
+$("#clabels").addEventListener("change",e=>{showC=e.target.checked;buildScene();});
+$("#exCouncils").addEventListener("change",e=>{exCouncils=e.target.checked;selected=null;buildGraph();});
+$("#spacing").addEventListener("input",e=>{spacing=+e.target.value;startSim();});
+$("#reset").addEventListener("click",()=>{tx=ty=0;scale=1;applyView();
+  const W=svg.clientWidth,H=svg.clientHeight;nodes.forEach(n=>{n.x=Math.random()*W;n.y=Math.random()*H;});startSim();});
+
+// ---------- boot ----------
+fetch("data.csv").then(r=>r.text()).then(t=>{ingest(t);legend();buildGraph();})
+  .catch(e=>{$("#sub").textContent="Could not load data.csv — "+e;});
+</script>
+</body>
+</html>
